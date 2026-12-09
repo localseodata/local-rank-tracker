@@ -6,10 +6,10 @@ import { GridView } from "./grid-view"
 import { TrendChart, PALETTE } from "./trend-chart"
 import type { TileConfig } from "./geogrid-map"
 import type { KeywordRow } from "@/lib/summary"
-import { fmt, fmtDate, mean } from "@/lib/summary"
+import { enginesIn, fmt, fmtDate, mean } from "@/lib/summary"
 import type { Snapshot, ReviewEvent } from "@/lib/reviews"
 import type { AuditResult } from "@/lib/citations"
-import { citationProblem, directoryLabel, sortCitations, summarizeReviews } from "@/lib/grid"
+import { ENGINE_LABELS, ENGINE_SHORT, citationProblem, directoryLabel, sortCitations, summarizeReviews, type Engine } from "@/lib/grid"
 
 function Change({ value, suffix = "" }: { value: number | null; suffix?: string }) {
   if (value === null || value === 0) return <span className="text-slate-400">–</span>
@@ -33,10 +33,16 @@ export function Stat({ label, value, sub }: { label: string; value: string; sub?
 }
 
 export function Overview({ rows, snapshot, audit }: { rows: KeywordRow[]; snapshot?: Snapshot; audit?: AuditResult }) {
+  // Maps rank differently, so the headline figures come from one: Google when
+  // it is scanned, otherwise the first that is.
+  const engines = enginesIn(rows)
+  const primary = engines[0]
+  const own = rows.filter((r) => r.engine === primary)
+  const on = engines.length > 1 && primary ? ` on ${ENGINE_LABELS[primary]}` : ""
   return (
     <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-      <Stat label="Share of local voice" value={fmt(mean(rows, (r) => r.latest.solv), "%")} sub="Grid points in the map pack, averaged across keywords" />
-      <Stat label="Average rank" value={fmt(mean(rows, (r) => r.latest.atrp))} sub="ATRP: every grid point, not found counted as 21" />
+      <Stat label="Share of local voice" value={fmt(mean(own, (r) => r.latest.solv), "%")} sub={`Grid points in the map pack, averaged across keywords${on}`} />
+      <Stat label="Average rank" value={fmt(mean(own, (r) => r.latest.atrp))} sub={`ATRP: every grid point, not found counted as 21${on}`} />
       <Stat
         label="Google rating"
         value={snapshot?.average_rating ? `${snapshot.average_rating}★` : "–"}
@@ -68,10 +74,13 @@ export function RankingsTable({ rows, businessId, linkKeywords }: { rows: Keywor
         </thead>
         <tbody>
           {rows.map((r) => (
-            <tr key={r.keyword} className="border-b border-slate-100 align-middle">
+            <tr key={`${r.engine}:${r.keyword}`} className="border-b border-slate-100 align-middle">
               <td className="py-2 pr-3 font-medium">
                 {linkKeywords ? (
-                  <Link className="hover:text-brand hover:underline" href={`/businesses/${businessId}/keywords/${encodeURIComponent(r.keyword)}`}>
+                  <Link
+                    className="hover:text-brand hover:underline"
+                    href={`/businesses/${businessId}/keywords/${encodeURIComponent(r.keyword)}?map=${r.engine}`}
+                  >
                     {r.keyword}
                   </Link>
                 ) : (
@@ -112,7 +121,7 @@ export function GridGallery({ rows, tiles, limit = 6, interactive = true }: { ro
     <div className="space-y-3">
       <div className="grid gap-5 md:grid-cols-2">
         {rows.slice(0, limit).map((r) => (
-          <figure key={r.keyword} className="card break-inside-avoid">
+          <figure key={`${r.engine}:${r.keyword}`} className="card break-inside-avoid">
             <figcaption className="mb-3 flex items-baseline justify-between gap-2">
               <span className="font-semibold">{r.keyword}</span>
               <span className="text-sm text-slate-500">
@@ -124,6 +133,110 @@ export function GridGallery({ rows, tiles, limit = 6, interactive = true }: { ro
         ))}
       </div>
       <HeatmapLegend />
+    </div>
+  )
+}
+
+/** Each keyword's share of the map pack on every map it was scanned on, side
+ *  by side. Shown when a business is scanned on more than one map. */
+export function EngineComparison({ rows }: { rows: KeywordRow[] }) {
+  const engines = enginesIn(rows)
+  const keywords = [...new Map(rows.map((r) => [r.keyword.toLowerCase(), r.keyword])).values()].sort((a, b) => a.localeCompare(b))
+  const cell = (keyword: string, e: Engine) => rows.find((r) => r.engine === e && r.keyword.toLowerCase() === keyword.toLowerCase())
+  return (
+    <div className="overflow-x-auto">
+      <table className="w-full text-sm">
+        <thead>
+          <tr className="border-b border-slate-200 text-left text-xs uppercase tracking-wide text-slate-500">
+            <th className="py-2 pr-3 font-medium">Keyword</th>
+            {engines.map((e) => (
+              <th key={e} className="py-2 pr-3 text-right font-medium" title={`Share of local voice on ${ENGINE_LABELS[e]}`}>
+                {ENGINE_SHORT[e]} SoLV
+              </th>
+            ))}
+          </tr>
+        </thead>
+        <tbody>
+          {keywords.map((k) => (
+            <tr key={k} className="border-b border-slate-100">
+              <td className="py-2 pr-3 font-medium">{k}</td>
+              {engines.map((e) => {
+                const r = cell(k, e)
+                return (
+                  <td key={e} className="py-2 pr-3 text-right tabular-nums">
+                    {r ? (
+                      <>
+                        <span className="font-semibold">{fmt(r.latest.solv, "%")}</span>
+                        <span className="ml-2 text-xs text-slate-500">ATRP {fmt(r.latest.atrp)}</span>
+                      </>
+                    ) : (
+                      <span className="text-slate-400">–</span>
+                    )}
+                  </td>
+                )
+              })}
+            </tr>
+          ))}
+          <tr className="bg-slate-50 font-semibold">
+            <td className="py-2 pr-3">Average</td>
+            {engines.map((e) => (
+              <td key={e} className="py-2 pr-3 text-right tabular-nums">
+                {fmt(mean(rows.filter((r) => r.engine === e), (r) => r.latest.solv), "%")}
+              </td>
+            ))}
+          </tr>
+        </tbody>
+      </table>
+    </div>
+  )
+}
+
+/** The rankings of each map in turn: grids, the table and the trend. With
+ *  one map there are no map headings. */
+export function RankingsByEngine({
+  rows,
+  tiles,
+  businessId,
+  report = false,
+}: {
+  rows: KeywordRow[]
+  tiles: TileConfig
+  businessId: string
+  report?: boolean
+}) {
+  const engines = enginesIn(rows)
+  const multi = engines.length > 1
+  return (
+    <div className="space-y-8">
+      {multi && (
+        <div className="card">
+          <h3 className="font-semibold">Google vs Apple vs Bing</h3>
+          <p className="mt-1 text-sm text-slate-500">The share of each map&apos;s pack this business holds, keyword by keyword.</p>
+          <div className="mt-3">
+            <EngineComparison rows={rows} />
+          </div>
+        </div>
+      )}
+      {engines.map((e) => {
+        const own = rows.filter((r) => r.engine === e)
+        return (
+          <div key={e} className="space-y-4">
+            {multi && <h3 className="text-lg font-semibold">{ENGINE_LABELS[e]}</h3>}
+            <GridGallery rows={own} tiles={tiles} limit={report ? 8 : 6} interactive={!report} />
+            <div className="card">
+              <RankingsTable rows={own} businessId={businessId} linkKeywords={!report} />
+            </div>
+            {(!report || own.some((r) => r.history.length > 1)) && (
+              <div className="card">
+                <h4 className="font-semibold">Share of local voice over time{multi && ` on ${ENGINE_LABELS[e]}`}</h4>
+                <div className="mt-3">
+                  <SolvTrend rows={own} />
+                </div>
+              </div>
+            )}
+          </div>
+        )
+      })}
     </div>
   )
 }

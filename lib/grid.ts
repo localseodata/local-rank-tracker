@@ -4,8 +4,43 @@
 export const GRID_SIZES = ["3x3", "5x5", "7x7", "9x9"] as const
 export type GridSize = (typeof GRID_SIZES)[number]
 
-/** 2 credits per grid point, the API's price for /v1/geogrid/scan. */
+/** The maps a grid can be scanned on. Every grid size here is within the
+ *  11x11 the API allows on Apple and Bing. */
+export const ENGINES = ["google", "apple", "bing"] as const
+export type Engine = (typeof ENGINES)[number]
+
+export const ENGINE_LABELS: Record<Engine, string> = {
+  google: "Google Maps",
+  apple: "Apple Maps",
+  bing: "Bing Maps",
+}
+
+export const ENGINE_SHORT: Record<Engine, string> = { google: "Google", apple: "Apple", bing: "Bing" }
+
+export function isEngine(v: unknown): v is Engine {
+  return (ENGINES as readonly unknown[]).includes(v)
+}
+
+/** A stored engine, with anything unknown read as Google. */
+export function asEngine(v: unknown): Engine {
+  return isEngine(v) ? v : "google"
+}
+
+/** The engines a business scans, stored as "google,apple". Never empty, and
+ *  always in ENGINES order. */
+export function parseEngines(v: unknown): Engine[] {
+  const set = new Set(String(v ?? "").split(",").map((s) => s.trim()))
+  const engines = ENGINES.filter((e) => set.has(e))
+  return engines.length ? engines : ["google"]
+}
+
+/** The API's price per grid point: 2 credits on Google, 3 on Apple and Bing. */
 export const CREDITS_PER_POINT = 2
+export const PLATFORM_CREDITS_PER_POINT = 3
+
+export function creditsPerPoint(engine: Engine = "google"): number {
+  return engine === "google" ? CREDITS_PER_POINT : PLATFORM_CREDITS_PER_POINT
+}
 
 export function isGridSize(v: string): v is GridSize {
   return (GRID_SIZES as readonly string[]).includes(v)
@@ -16,13 +51,13 @@ export function pointsIn(size: string): number {
   return Number.isFinite(n) && n > 0 ? n * n : 25
 }
 
-export function scanCredits(size: string): number {
-  return pointsIn(size) * CREDITS_PER_POINT
+export function scanCredits(size: string, engine: Engine = "google"): number {
+  return pointsIn(size) * creditsPerPoint(engine)
 }
 
-/** One scan per keyword. */
-export function estimateCredits(keywords: number, size: string): number {
-  return keywords * scanCredits(size)
+/** One scan per keyword on each engine. */
+export function estimateCredits(keywords: number, size: string, engines: Engine[] = ["google"]): number {
+  return keywords * engines.reduce((sum, e) => sum + scanCredits(size, e), 0)
 }
 
 export interface GridScores {

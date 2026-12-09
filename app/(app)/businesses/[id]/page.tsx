@@ -1,7 +1,8 @@
 import Link from "next/link"
 import { notFound } from "next/navigation"
 import { requireViewer } from "@/lib/auth"
-import { getBusiness, keywordsFor } from "@/lib/businesses"
+import { enginesOf, getBusiness, keywordsFor, rankMonitors } from "@/lib/businesses"
+import { ENGINE_LABELS } from "@/lib/grid"
 import { keywordRows } from "@/lib/summary"
 import { openScanCount, recentFailures } from "@/lib/scans"
 import { latestAudit, latestCompleteAudit, missingForAudit } from "@/lib/citations"
@@ -9,7 +10,7 @@ import { latestSnapshot, reviewEvents } from "@/lib/reviews"
 import { syncRankings, syncReviews, trackingOptions } from "@/lib/monitor"
 import { tileConfig } from "@/lib/tiles"
 import { deleteBusinessAction, deleteKeywordAction } from "@/app/actions"
-import { CitationsSection, GridGallery, Overview, RankingsTable, ReviewsSection, SolvTrend } from "@/components/sections"
+import { CitationsSection, Overview, RankingsByEngine, ReviewsSection } from "@/components/sections"
 import {
   AuditButton,
   DetailsForm,
@@ -30,7 +31,7 @@ export default async function BusinessPage({ params }: { params: Promise<{ id: s
   if (!b) notFound()
 
   // Copy in anything the weekly and daily monitors finished since last time. Free.
-  if (b.rank_monitor_id || b.review_monitor_id) {
+  if (rankMonitors(b).length || b.review_monitor_id) {
     await Promise.all([syncRankings(b), syncReviews(b)])
     b = (await getBusiness(id))!
   }
@@ -49,6 +50,7 @@ export default async function BusinessPage({ params }: { params: Promise<{ id: s
   const tiles = tileConfig()
   const auditRunning = audit?.status === "running"
   const missing = missingForAudit(b)
+  const engines = enginesOf(b)
 
   return (
     <div className="space-y-8">
@@ -79,7 +81,7 @@ export default async function BusinessPage({ params }: { params: Promise<{ id: s
               CSV
             </a>
           )}
-          {canEdit && keywords.length > 0 && <RunScansButton businessId={b.id} keywordCount={keywords.length} size={b.grid_size} />}
+          {canEdit && keywords.length > 0 && <RunScansButton businessId={b.id} keywordCount={keywords.length} size={b.grid_size} engines={engines} />}
         </div>
       </div>
 
@@ -91,22 +93,11 @@ export default async function BusinessPage({ params }: { params: Promise<{ id: s
         <div className="flex items-baseline justify-between">
           <h2 className="text-xl font-semibold">Rankings</h2>
           <p className="text-sm text-slate-500">
-            {b.grid_size} grid, {b.radius_miles} miles to the edge
+            {b.grid_size} grid, {b.radius_miles} miles to the edge, on {engines.map((e) => ENGINE_LABELS[e]).join(", ")}
           </p>
         </div>
         {rows.length ? (
-          <>
-            <GridGallery rows={rows} tiles={tiles} />
-            <div className="card">
-              <RankingsTable rows={rows} businessId={b.id} linkKeywords />
-            </div>
-            <div className="card">
-              <h3 className="font-semibold">Share of local voice over time</h3>
-              <div className="mt-3">
-                <SolvTrend rows={rows} />
-              </div>
-            </div>
-          </>
+          <RankingsByEngine rows={rows} tiles={tiles} businessId={b.id} />
         ) : (
           <div className="card text-slate-600">
             {keywords.length
@@ -122,7 +113,7 @@ export default async function BusinessPage({ params }: { params: Promise<{ id: s
           <div className="rounded-lg bg-red-50 p-3 text-sm text-red-700">
             {failures.slice(0, 3).map((f) => (
               <p key={f.id}>
-                {f.keyword}: {f.error}
+                {f.keyword} ({ENGINE_LABELS[f.engine] ?? "Google Maps"}): {f.error}
               </p>
             ))}
           </div>
@@ -138,7 +129,7 @@ export default async function BusinessPage({ params }: { params: Promise<{ id: s
                 <li key={k.id} className="flex items-center justify-between gap-2 py-1.5 text-sm">
                   <span>{k.keyword}</span>
                   <span className="flex items-center gap-3">
-                    <RunScansButton businessId={b.id} keywordCount={1} size={b.grid_size} keywordId={k.id} label="Scan" ghost />
+                    <RunScansButton businessId={b.id} keywordCount={1} size={b.grid_size} engines={engines} keywordId={k.id} label="Scan" ghost />
                     <form action={deleteKeywordAction}>
                       <input type="hidden" name="business_id" value={b.id} />
                       <input type="hidden" name="id" value={k.id} />
@@ -152,7 +143,7 @@ export default async function BusinessPage({ params }: { params: Promise<{ id: s
             </ul>
             <KeywordsForm businessId={b.id} />
             <div className="mt-6 border-t border-slate-100 pt-4">
-              <GridSettingsForm businessId={b.id} size={b.grid_size} radius={b.radius_miles} />
+              <GridSettingsForm businessId={b.id} size={b.grid_size} radius={b.radius_miles} engines={engines} />
             </div>
           </div>
           <div className="card">
@@ -166,8 +157,9 @@ export default async function BusinessPage({ params }: { params: Promise<{ id: s
                 businessId={b.id}
                 keywordCount={keywords.length}
                 size={b.grid_size}
+                engines={engines}
                 current={{
-                  rankings: !!b.rank_monitor_id,
+                  rankings: rankMonitors(b).length > 0,
                   reviews: !!b.review_monitor_id,
                   email: tracking?.email ?? true,
                   slack: tracking?.slack,

@@ -1,6 +1,6 @@
 # Local Rank Tracker
 
-**Local Rank Tracker is a free, open-source, self-hosted geogrid rank tracker for local businesses.** It checks where a business ranks on Google Maps from every point of a grid around it and draws the ranks on a street map, so you can see which neighborhoods it wins and where it disappears. It also watches the business's Google reviews, checks its citations, and turns all of it into a white-label client report. Deploy it in one click and own it for good.
+**Local Rank Tracker is a free, open-source, self-hosted geogrid rank tracker for local businesses.** It checks where a business ranks on Google Maps, Apple Maps and Bing Maps from every point of a grid around it and draws the ranks on a street map, so you can see which neighborhoods it wins and where it disappears. It also watches the business's Google reviews, checks its citations, and turns all of it into a white-label client report. Deploy it in one click and own it for good.
 
 [![Deploy with Vercel](https://vercel.com/button)](https://vercel.com/new/clone?repository-url=https%3A%2F%2Fgithub.com%2Flocalseodata%2Flocal-rank-tracker&env=LSD_API_KEY&envDescription=Your%20Local%20SEO%20Data%20API%20key.%20New%20accounts%20get%20400%20free%20credits.&envLink=https%3A%2F%2Flocalseodata.com%2Fsignup&project-name=local-rank-tracker&repository-name=local-rank-tracker&products=%5B%7B%22type%22%3A%22integration%22%2C%22protocol%22%3A%22storage%22%2C%22productSlug%22%3A%22neon%22%2C%22integrationSlug%22%3A%22neon%22%7D%5D)
 [![Deploy to Netlify](https://www.netlify.com/img/deploy/button.svg)](https://app.netlify.com/start/deploy?repository=https%3A%2F%2Fgithub.com%2Flocalseodata%2Flocal-rank-tracker)
@@ -15,6 +15,7 @@ The only setting is `LSD_API_KEY`, a [Local SEO Data](https://localseodata.com/s
 ## What it does
 
 - **Rankings on a real map.** Each keyword is scanned from a 3x3 to 9x9 grid around the business and every point is drawn on an OpenStreetMap street map, numbered with the rank from there: green in the map pack, amber on page one of Maps, red further down, grey where it isn't in the top 20.
+- **Google, Apple and Bing Maps.** Pick the maps to scan for each business. Apple Maps is the default map on every iPhone and Bing Maps feeds Copilot and Windows search, and few rank trackers show either. A comparison table puts each keyword's share of voice on all three side by side.
 - **The numbers agencies report on.** Share of local voice (SoLV, the share of points in the top 3), average rank where found (ARP) and average rank across every point (ATRP), per keyword and averaged, with the change since the last scan.
 - **The exact listing, every time.** Adding a business looks it up on Google first and tracks that place, not one with a similar name. The first scan fixes the grid's centre on the business's coordinates, so every scan after it covers exactly the same points.
 - **Weekly scans and alerts.** Turn on weekly tracking and get an email, Slack message or webhook when share of voice moves 10 points or the average rank moves a place. It runs on your Local SEO Data account, so there's nothing to schedule on your host.
@@ -23,6 +24,8 @@ The only setting is `LSD_API_KEY`, a [Local SEO Data](https://localseodata.com/s
 - **White-label client reports.** Every business gets a private report link with your logo and colour that saves as a PDF. Reports never mention Local SEO Data.
 - **History and CSV.** Every scan is kept, with a trend per keyword and a CSV export of all of them.
 - **No surprise spend.** Every button shows its credit cost, and the tracker won't start a scan your balance can't cover.
+
+![Share of local voice for four plumbing keywords on Google Maps, Apple Maps and Bing Maps side by side](docs/maps-comparison.png)
 
 <p>
   <img src="docs/keyword-map.png" alt="One keyword's geogrid on a street map, with SoLV, ARP, ATRP and points found, and the scans before it" width="49%">
@@ -37,6 +40,7 @@ You pay only for the data, at Local SEO Data's per-call prices (1 credit = $0.00
 |---|---|---|
 | Find a business on Google | 5 | $0.025 |
 | Scan one keyword, 5x5 grid (3x3: 18, 7x7: 98, 9x9: 162) | 50 | $0.25 |
+| Scan one keyword on Apple Maps or Bing Maps, 5x5 (3 credits a point, grids up to 11x11) | 75 | $0.375 |
 | Weekly scans of 10 keywords, 5x5 | ~2,175 a month | ~$10.90 |
 | Daily review check | ~60 a month | ~$0.30 |
 | Read the 20 newest reviews now | 2 | $0.01 |
@@ -113,6 +117,10 @@ SoLV (share of local voice) is the share of grid points where the business is in
 ### Is there a free local rank tracker?
 
 This one. The software is free and MIT licensed. You only pay for the data each scan uses, $0.25 for a 5x5 keyword scan, and new Local SEO Data accounts get 400 free credits.
+
+### Does it track Apple Maps and Bing Maps rankings?
+
+Yes. Tick Apple Maps or Bing Maps in a business's grid settings and every scan, weekly scan and client report covers them too, each on its own map. Apple and Bing scans find the business by name, since a Google place ID means nothing there, so use the name it has on those maps. They cost 3 credits a point instead of 2.
 
 ### Can I use it for clients?
 

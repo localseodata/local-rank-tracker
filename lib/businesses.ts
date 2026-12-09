@@ -1,6 +1,6 @@
 import "server-only"
 import { all, newId, now, one, run } from "./db"
-import { normalizeDomain } from "./grid"
+import { normalizeDomain, parseEngines, type Engine } from "./grid"
 
 export interface Business {
   id: string
@@ -17,9 +17,14 @@ export interface Business {
   reviews_count: number | null
   grid_size: string
   radius_miles: number
+  /** The maps scanned, e.g. "google,apple". Read with enginesOf. */
+  engines: string
   center_lat: number | null
   center_lng: number | null
+  /** The weekly Google scan's monitor. */
   rank_monitor_id: string | null
+  apple_monitor_id: string | null
+  bing_monitor_id: string | null
   review_monitor_id: string | null
   report_token: string
   created_at: string
@@ -115,4 +120,21 @@ export function gridCenter(
 ): { center: { lat: number; lng: number } } | { location: string } {
   if (b.center_lat !== null && b.center_lng !== null) return { center: { lat: b.center_lat, lng: b.center_lng } }
   return { location: b.address || b.location }
+}
+
+export function enginesOf(b: Business): Engine[] {
+  return parseEngines(b.engines)
+}
+
+/** The column holding each engine's weekly-scan monitor. */
+export const MONITOR_COLUMN: Record<Engine, "rank_monitor_id" | "apple_monitor_id" | "bing_monitor_id"> = {
+  google: "rank_monitor_id",
+  apple: "apple_monitor_id",
+  bing: "bing_monitor_id",
+}
+
+export function rankMonitors(b: Business): { engine: Engine; id: string }[] {
+  return (Object.keys(MONITOR_COLUMN) as Engine[])
+    .map((engine) => ({ engine, id: b[MONITOR_COLUMN[engine]] }))
+    .filter((m): m is { engine: Engine; id: string } => !!m.id)
 }

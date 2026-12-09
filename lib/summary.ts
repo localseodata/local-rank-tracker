@@ -4,10 +4,11 @@
 import "server-only"
 import { all } from "./db"
 import type { ScanRow } from "./scans"
-import { improvement, parseGrid } from "./grid"
+import { ENGINES, asEngine, improvement, parseGrid, type Engine } from "./grid"
 
 export interface KeywordRow {
   keyword: string
+  engine: Engine
   latest: ScanRow
   previous: ScanRow | null
   grid: number[][]
@@ -21,9 +22,11 @@ export async function keywordRows(businessId: string): Promise<KeywordRow[]> {
     "SELECT * FROM scans WHERE business_id = ? AND status = 'complete' ORDER BY completed_at",
     businessId,
   )
+  // One row per keyword on each map: Apple and Bing rank differently from
+  // Google, so their scans are never compared with Google's.
   const byKeyword = new Map<string, ScanRow[]>()
   for (const s of scans) {
-    const k = s.keyword.toLowerCase()
+    const k = `${asEngine(s.engine)}:${s.keyword.toLowerCase()}`
     byKeyword.set(k, [...(byKeyword.get(k) ?? []), s])
   }
   const rows: KeywordRow[] = []
@@ -32,6 +35,7 @@ export async function keywordRows(businessId: string): Promise<KeywordRow[]> {
     const previous = history.length > 1 ? history[history.length - 2] : null
     rows.push({
       keyword: latest.keyword,
+      engine: asEngine(latest.engine),
       latest,
       previous,
       grid: parseGrid(latest.grid),
@@ -40,7 +44,17 @@ export async function keywordRows(businessId: string): Promise<KeywordRow[]> {
       history,
     })
   }
-  return rows.sort((a, b) => (b.latest.solv ?? -1) - (a.latest.solv ?? -1) || a.keyword.localeCompare(b.keyword))
+  return rows.sort(
+    (a, b) =>
+      ENGINES.indexOf(a.engine) - ENGINES.indexOf(b.engine) ||
+      (b.latest.solv ?? -1) - (a.latest.solv ?? -1) ||
+      a.keyword.localeCompare(b.keyword),
+  )
+}
+
+/** The engines that have rows, in ENGINES order. */
+export function enginesIn(rows: KeywordRow[]): Engine[] {
+  return ENGINES.filter((e) => rows.some((r) => r.engine === e))
 }
 
 /** Mean of a figure across keywords, skipping ones without it. */

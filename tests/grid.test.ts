@@ -2,8 +2,10 @@ import { test } from "node:test"
 import assert from "node:assert/strict"
 import {
   citationProblem,
+  creditsPerPoint,
   estimateCredits,
   gridPoints,
+  parseEngines,
   improvement,
   mapPoints,
   newSince,
@@ -25,6 +27,21 @@ test("costs follow the API's 2 credits a point", () => {
   assert.equal(pointsIn("9x9"), 81)
   assert.equal(estimateCredits(3, "5x5"), 150)
   assert.equal(estimateCredits(1, "3x3"), 18)
+})
+
+test("Apple and Bing cost 3 credits a point, and each map is its own scan", () => {
+  assert.equal(creditsPerPoint("google"), 2)
+  assert.equal(creditsPerPoint("apple"), 3)
+  assert.equal(creditsPerPoint("bing"), 3)
+  assert.equal(estimateCredits(1, "5x5", ["apple"]), 75)
+  assert.equal(estimateCredits(2, "5x5", ["google", "apple", "bing"]), 400)
+})
+
+test("parseEngines keeps known maps in order and never returns none", () => {
+  assert.deepEqual(parseEngines("bing,google"), ["google", "bing"])
+  assert.deepEqual(parseEngines("apple, yahoo"), ["apple"])
+  assert.deepEqual(parseEngines(""), ["google"])
+  assert.deepEqual(parseEngines(null), ["google"])
 })
 
 test("scoreGrid matches the API's ARP, ATRP and SoLV", () => {
@@ -137,11 +154,11 @@ test("citations: worst first, problems in words", () => {
 
 test("CSV escapes and orders columns", () => {
   const csv = scansCsv([
-    { completed_at: "2026-12-01T10:00:00Z", keyword: 'plumber, "24h"', grid_size: "5x5", radius_miles: 3, solv: 40, arp: 2.5, atrp: 9, found_in: 20, total_points: 25, source: "weekly" },
+    { completed_at: "2026-12-01T10:00:00Z", keyword: 'plumber, "24h"', engine: "apple", grid_size: "5x5", radius_miles: 3, solv: 40, arp: 2.5, atrp: 9, found_in: 20, total_points: 25, source: "weekly" },
   ])
   const [header, line] = csv.trim().split("\n")
-  assert.equal(header, "date,keyword,grid,radius_miles,solv_pct,arp,atrp,points_found,points_total,source")
-  assert.equal(line, '2026-12-01,"plumber, ""24h""",5x5,3,40,2.5,9,20,25,weekly')
+  assert.equal(header, "date,keyword,map,grid,radius_miles,solv_pct,arp,atrp,points_found,points_total,source")
+  assert.equal(line, '2026-12-01,"plumber, ""24h""",apple,5x5,3,40,2.5,9,20,25,weekly')
 })
 
 test("directory labels", async () => {

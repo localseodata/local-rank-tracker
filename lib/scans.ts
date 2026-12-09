@@ -1,18 +1,19 @@
-// Geogrid scans: one per keyword, submitted to /v1/geogrid/scan and collected
+// Geogrid scans: one per keyword on each map, submitted to /v1/geogrid/scan and collected
 // from /v1/geogrid/status. A page that is open drives them forward a step at a
 // time, so nothing has to run in the background on the host.
 
 import "server-only"
 import { all, newId, now, one, run } from "./db"
 import { geogridScan, geogridStatus, LsdError, type GeogridResult } from "./lsd"
-import { gridCenter, keywordsFor, type Business } from "./businesses"
-import { parseGrid, scanCredits, scoreGrid } from "./grid"
+import { enginesOf, gridCenter, keywordsFor, type Business } from "./businesses"
+import { asEngine, parseGrid, scanCredits, scoreGrid, type Engine } from "./grid"
 
 export interface ScanRow {
   id: string
   business_id: string
   keyword_id: string | null
   keyword: string
+  engine: Engine
   grid_size: string
   radius_miles: number
   center_lat: number | null
@@ -32,23 +33,35 @@ export interface ScanRow {
   completed_at: string | null
 }
 
-/** Queue one scan per keyword. They are submitted by advanceScans. */
+/** Queue one scan per keyword on each of the business's maps. They are
+ *  submitted by advanceScans. */
 export async function queueScans(b: Business, keywordIds?: string[]): Promise<number> {
   const keywords = (await keywordsFor(b.id)).filter((k) => !keywordIds || keywordIds.includes(k.id))
+  const engines = enginesOf(b)
   for (const k of keywords) {
-    await run(
-      `INSERT INTO scans (id, business_id, keyword_id, keyword, grid_size, radius_miles, status, created_at)
-       VALUES (?, ?, ?, ?, ?, ?, 'queued', ?)`,
-      newId("scan"),
-      b.id,
-      k.id,
-      k.keyword,
-      b.grid_size,
-      b.radius_miles,
-      now(),
-    )
+    for (const engine of engines) {
+      await run(
+        `INSERT INTO scans (id, business_id, keyword_id, keyword, engine, grid_size, radius_miles, status, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, 'queued', ?)`,
+        newId("scan"),
+        b.id,
+        k.id,
+        k.keyword,
+        engine,
+        b.grid_size,
+        b.radius_miles,
+        now(),
+      )
+    }
   }
-  return keywords.length
+  return keywords.length * engines.length
+}
+
+/** The scan request for a business on one map. A Google Place ID matches
+ *  exactly on Google and means nothing on Apple or Bing, which match the name. */
+export function scanTarget(b: Pick<Business, "name" | "place_id">, engine: Engine) {
+  if (engine === "google") return b.place_id ? { place_id: b.place_id } : { business: b.name }
+  return { engine, business: b.name }
 }
 
 async function finish(b: Business, id: string, r: GeogridResult, charged: number) {
@@ -105,14 +118,15 @@ export async function advanceScans(b: Business): Promise<{ running: number; queu
   // Then submit up to five at a time, so a long keyword list doesn't hit rate limits.
   for (const s of open.filter((s) => s.status === "queued").slice(0, 5)) {
     try {
+      const engine = asEngine(s.engine)
       const res = await geogridScan({
         keyword: s.keyword,
-        ...(b.place_id ? { place_id: b.place_id } : { business: b.name }),
+        ...scanTarget(b, engine),
         ...gridCenter(b),
         grid_size: s.grid_size,
         radius_miles: s.radius_miles,
       })
-      const charged = res.credits_used ?? scanCredits(s.grid_size)
+      const charged = res.credits_used ?? scanCredits(s.grid_size, engine)
       if (res.data.status === "complete") {
         await finish(b, s.id, res.data, charged)
       } else if (res.data.job_id) {
@@ -148,7 +162,7 @@ export async function openScanCount(businessId: string): Promise<number> {
   return (await all("SELECT id FROM scans WHERE business_id = ? AND status IN ('queued', 'running')", businessId)).length
 }
 
-/** The newest finished scan of each keyword. */
+/** The newest finished scan of each keyword on each map. */
 export async function latestScans(businessId: string): Promise<ScanRow[]> {
   const rows = await all<ScanRow>(
     "SELECT * FROM scans WHERE business_id = ? AND status = 'complete' ORDER BY completed_at DESC",
@@ -156,14 +170,14 @@ export async function latestScans(businessId: string): Promise<ScanRow[]> {
   )
   const seen = new Set<string>()
   return rows.filter((r) => {
-    const key = r.keyword.toLowerCase()
+    const key = `${asEngine(r.engine)}:${r.keyword.toLowerCase()}`
     if (seen.has(key)) return false
     seen.add(key)
     return true
   })
 }
 
-/** Finished scans of one keyword, oldest first, for the trend. */
+/** Finished scans of one keyword on every map, oldest first, for the trend. */
 export async function keywordHistory(businessId: string, keyword: string): Promise<ScanRow[]> {
   const rows = await all<ScanRow>(
     "SELECT * FROM scans WHERE business_id = ? AND status = 'complete' ORDER BY completed_at",

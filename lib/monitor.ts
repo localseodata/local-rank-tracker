@@ -6,8 +6,8 @@
 import "server-only"
 import { getSetting, one, run, setSetting } from "./db"
 import { lsd, LsdError } from "./lsd"
-import { gridCenter, keywordsFor, type Business } from "./businesses"
-import { parseGrid, scanCredits, toReview } from "./grid"
+import { MONITOR_COLUMN, enginesOf, gridCenter, keywordsFor, rankMonitors, type Business } from "./businesses"
+import { ENGINES, ENGINE_SHORT, parseGrid, scanCredits, toReview, type Engine } from "./grid"
 import { REVIEWS_READ, saveSnapshot, snapshotExists } from "./reviews"
 
 export interface Alerts {
@@ -49,34 +49,53 @@ async function stop(id: string | null): Promise<void> {
   }
 }
 
-/** Create, update or stop the two monitors to match the options. */
+/** Create, update or stop the monitors to match the options: one weekly
+ *  geogrid monitor for each map the business is scanned on, and one daily
+ *  review monitor. */
 export async function saveTracking(b: Business, opts: TrackingOptions): Promise<void> {
   const keywords = await keywordsFor(b.id)
+  const engines = enginesOf(b)
 
-  if (opts.rankings) {
-    if (!keywords.length) throw new Error("Add at least one keyword first.")
-    const body = {
-      name: `Rankings: ${b.name}`.slice(0, 200),
-      params: { ...gridCenter(b), grid_size: b.grid_size, radius_miles: b.radius_miles },
-      inputs: keywords.slice(0, 100).map((k) => ({ keyword: k.keyword })),
-      target: target(b),
-      rules: [{ event: "solv_changed" }, { event: "arp_changed" }],
-      deliveries: deliveries(opts),
+  if (opts.rankings && !keywords.length) throw new Error("Add at least one keyword first.")
+  for (const engine of ENGINES) {
+    const column = MONITOR_COLUMN[engine]
+    const existing = b[column]
+    if (opts.rankings && engines.includes(engine)) {
+      const body = {
+        name: `Rankings${engine === "google" ? "" : ` (${ENGINE_SHORT[engine]})`}: ${b.name}`.slice(0, 200),
+        params: {
+          ...gridCenter(b),
+          grid_size: b.grid_size,
+          radius_miles: b.radius_miles,
+          ...(engine !== "google" && { engine }),
+        },
+        inputs: keywords.slice(0, 100).map((k) => ({ keyword: k.keyword })),
+        target: target(b),
+        rules: [{ event: "solv_changed" }, { event: "arp_changed" }],
+        deliveries: deliveries(opts),
+      }
+      if (existing) {
+        await lsd("PATCH", `/v1/monitors/${existing}`, body)
+      } else {
+        try {
+          const res = await lsd<{ id: string }>("POST", "/v1/monitors", {
+            ...body,
+            endpoint: "/v1/geogrid/scan",
+            schedule: { every: "week", day: "mon", hour_utc: 11 },
+            tags: [TAG],
+          })
+          await run(`UPDATE businesses SET ${column} = ? WHERE id = ?`, res.data.id, b.id)
+        } catch (err) {
+          if (engine !== "google" && err instanceof LsdError && err.status === 400 && /engine/i.test(err.message)) {
+            throw new Error(`Your Local SEO Data account can't scan ${ENGINE_SHORT[engine]} yet. Google tracking was saved.`)
+          }
+          throw err
+        }
+      }
+    } else if (existing) {
+      await stop(existing)
+      await run(`UPDATE businesses SET ${column} = NULL WHERE id = ?`, b.id)
     }
-    if (b.rank_monitor_id) {
-      await lsd("PATCH", `/v1/monitors/${b.rank_monitor_id}`, body)
-    } else {
-      const res = await lsd<{ id: string }>("POST", "/v1/monitors", {
-        ...body,
-        endpoint: "/v1/geogrid/scan",
-        schedule: { every: "week", day: "mon", hour_utc: 11 },
-        tags: [TAG],
-      })
-      await run("UPDATE businesses SET rank_monitor_id = ? WHERE id = ?", res.data.id, b.id)
-    }
-  } else {
-    await stop(b.rank_monitor_id)
-    await run("UPDATE businesses SET rank_monitor_id = NULL WHERE id = ?", b.id)
   }
 
   if (opts.reviews) {
@@ -115,9 +134,12 @@ export async function saveTracking(b: Business, opts: TrackingOptions): Promise<
 }
 
 export async function stopTracking(b: Business): Promise<void> {
-  await stop(b.rank_monitor_id)
+  for (const m of rankMonitors(b)) await stop(m.id)
   await stop(b.review_monitor_id)
-  await run("UPDATE businesses SET rank_monitor_id = NULL, review_monitor_id = NULL WHERE id = ?", b.id)
+  await run(
+    "UPDATE businesses SET rank_monitor_id = NULL, apple_monitor_id = NULL, bing_monitor_id = NULL, review_monitor_id = NULL WHERE id = ?",
+    b.id,
+  )
 }
 
 // ─── Copying finished runs in ───────────────────────────────────────────────
@@ -164,14 +186,19 @@ async function runDetail(monitorId: string, runId: string) {
   }
 }
 
-/** Copy weekly geogrid scans into the scan history. Polling the monitor is free. */
+/** Copy weekly geogrid scans into the scan history. Polling the monitors is free. */
 export async function syncRankings(b: Business): Promise<number> {
-  if (!b.rank_monitor_id) return 0
   let imported = 0
-  for (const r of await finishedRuns(b.rank_monitor_id)) {
+  for (const m of rankMonitors(b)) imported += await syncMonitor(b, m.engine, m.id)
+  return imported
+}
+
+async function syncMonitor(b: Business, engine: Engine, monitorId: string): Promise<number> {
+  let imported = 0
+  for (const r of await finishedRuns(monitorId)) {
     // A run is done once every observation is in; skip it after that.
     if (await one("SELECT key FROM settings WHERE key = ?", `synced:${r.id}`)) continue
-    const detail = await runDetail(b.rank_monitor_id, r.id)
+    const detail = await runDetail(monitorId, r.id)
     if (!detail) continue
     let pending = false
     for (const o of detail.observations) {
@@ -186,12 +213,13 @@ export async function syncRankings(b: Business): Promise<number> {
       if (await one("SELECT id FROM scans WHERE id = ?", id)) continue
       const kw = await one<{ id: string }>("SELECT id FROM keywords WHERE business_id = ? AND keyword = ?", b.id, keyword)
       await run(
-        `INSERT INTO scans (id, business_id, keyword_id, keyword, grid_size, radius_miles, center_lat, center_lng, status, arp, atrp, solv, found_in, total_points, grid, credits, source, created_at, completed_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'complete', ?, ?, ?, ?, ?, ?, ?, 'weekly', ?, ?)`,
+        `INSERT INTO scans (id, business_id, keyword_id, keyword, engine, grid_size, radius_miles, center_lat, center_lng, status, arp, atrp, solv, found_in, total_points, grid, credits, source, created_at, completed_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'complete', ?, ?, ?, ?, ?, ?, ?, 'weekly', ?, ?)`,
         id,
         b.id,
         kw?.id ?? null,
         keyword,
+        engine,
         b.grid_size,
         b.radius_miles,
         b.center_lat,
@@ -202,7 +230,7 @@ export async function syncRankings(b: Business): Promise<number> {
         typeof m.found_in === "number" ? m.found_in : 0,
         typeof m.total_points === "number" ? m.total_points : null,
         JSON.stringify(parseGrid(m.grid)),
-        o.credits_used ?? scanCredits(b.grid_size),
+        o.credits_used ?? scanCredits(b.grid_size, engine),
         o.observed_at,
         o.observed_at,
       )

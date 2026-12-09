@@ -99,9 +99,12 @@ export interface GeogridResult {
   credits_refunded?: number
 }
 
-/** 2 credits a point, charged at submit; failed points are refunded. */
+/** 2 credits a point on Google and 3 on Apple and Bing, charged at submit;
+ *  failed points are refunded. */
 export async function geogridScan(params: {
   keyword: string
+  /** google (the default), apple or bing. */
+  engine?: "google" | "apple" | "bing"
   place_id?: string
   business?: string
   /** Use location for the first scan, then the centre it returned, so every

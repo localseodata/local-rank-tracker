@@ -11,13 +11,14 @@ import {
   getBusiness,
   keywordsFor,
   type Business,
+  enginesOf,
 } from "@/lib/businesses"
 import { queueScans } from "@/lib/scans"
 import { AUDIT_MAX_CREDITS, missingForAudit, startAudit } from "@/lib/citations"
 import { refreshReviews } from "@/lib/reviews"
 import { saveTracking, stopTracking, trackingOptions } from "@/lib/monitor"
 import { balance, businessProfile, LsdError, type Profile } from "@/lib/lsd"
-import { estimateCredits, isGridSize, normalizeDomain } from "@/lib/grid"
+import { ENGINES, estimateCredits, isGridSize, normalizeDomain } from "@/lib/grid"
 
 const str = (f: FormData, k: string) => String(f.get(k) ?? "").trim()
 const page = (id: string) => `/businesses/${id}`
@@ -124,7 +125,7 @@ export async function deleteBusinessAction(form: FormData) {
 async function resyncTracking(b: Business): Promise<string | undefined> {
   const opts = await trackingOptions(b.id)
   const fresh = await getBusiness(b.id)
-  if (!opts || !fresh || !fresh.rank_monitor_id) return
+  if (!opts || !fresh || !opts.rankings) return
   try {
     await saveTracking(fresh, opts)
   } catch (err) {
@@ -159,7 +160,15 @@ export async function gridSettingsAction(_: unknown, form: FormData) {
   const radius = Number(str(form, "radius_miles"))
   if (!isGridSize(size)) return { error: "Pick a grid size." }
   if (!(radius >= 0.25 && radius <= 50)) return { error: "The radius must be between 0.25 and 50 miles." }
-  await run("UPDATE businesses SET grid_size = ?, radius_miles = ? WHERE id = ?", size, radius, b.id)
+  const engines = ENGINES.filter((e) => form.get(`engine_${e}`) === "on")
+  if (!engines.length) return { error: "Pick at least one map to scan." }
+  await run(
+    "UPDATE businesses SET grid_size = ?, radius_miles = ?, engines = ? WHERE id = ?",
+    size,
+    radius,
+    engines.join(","),
+    b.id,
+  )
   const warn = await resyncTracking(b)
   revalidatePath(page(b.id))
   return warn ? { error: warn } : { ok: "Saved. The next scans use this grid." }
@@ -174,7 +183,7 @@ export async function runScansAction(_: unknown, form: FormData) {
   const only = str(form, "keyword_id")
   const keywords = (await keywordsFor(b.id)).filter((k) => !only || k.id === only)
   if (!keywords.length) return { error: "Add a keyword first." }
-  const short = await canAfford(estimateCredits(keywords.length, b.grid_size))
+  const short = await canAfford(estimateCredits(keywords.length, b.grid_size, enginesOf(b)))
   if (short) return { error: short }
   await queueScans(b, only ? [only] : undefined)
   revalidatePath(page(b.id))

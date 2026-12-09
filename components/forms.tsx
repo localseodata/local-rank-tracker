@@ -12,7 +12,7 @@ import {
   updateBusinessAction,
   type FindState,
 } from "@/app/actions"
-import { GRID_SIZES, estimateCredits, scanCredits } from "@/lib/grid"
+import { ENGINES, ENGINE_LABELS, GRID_SIZES, estimateCredits, type Engine } from "@/lib/grid"
 
 type State = { ok?: string; error?: string } | null
 
@@ -140,12 +140,47 @@ export function KeywordsForm({ businessId }: { businessId: string }) {
   )
 }
 
-export function GridSettingsForm({ businessId, size, radius }: { businessId: string; size: string; radius: number }) {
+export function GridSettingsForm({
+  businessId,
+  size,
+  radius,
+  engines,
+}: {
+  businessId: string
+  size: string
+  radius: number
+  engines: Engine[]
+}) {
   const [state, action, pending] = useActionState(gridSettingsAction, null)
   const [s, setS] = useState(size)
+  const [picked, setPicked] = useState<Engine[]>(engines)
+  const toggle = (e: Engine, on: boolean) =>
+    setPicked((p) => ENGINES.filter((x) => (x === e ? on : p.includes(x))))
   return (
     <form action={action} className="flex flex-wrap items-end gap-3">
       <input type="hidden" name="business_id" value={businessId} />
+      <fieldset className="w-full">
+        <legend className="label">Maps to scan</legend>
+        <div className="flex flex-wrap gap-x-5 gap-y-2">
+          {ENGINES.map((e) => (
+            <label key={e} className="flex items-center gap-2 text-sm">
+              <input
+                type="checkbox"
+                name={`engine_${e}`}
+                checked={picked.includes(e)}
+                onChange={(ev) => toggle(e, ev.target.checked)}
+              />
+              {ENGINE_LABELS[e]}
+              <span className="text-slate-500">· {e === "google" ? 2 : 3} credits a point</span>
+            </label>
+          ))}
+        </div>
+        {picked.some((e) => e !== "google") && (
+          <p className="mt-1 text-xs text-slate-500">
+            Apple Maps and Bing Maps match the business by name, so keep it as those maps list it.
+          </p>
+        )}
+      </fieldset>
       <div>
         <label className="label" htmlFor="grid_size">
           Grid
@@ -153,7 +188,7 @@ export function GridSettingsForm({ businessId, size, radius }: { businessId: str
         <select id="grid_size" name="grid_size" className="input" value={s} onChange={(e) => setS(e.target.value)}>
           {GRID_SIZES.map((g) => (
             <option key={g} value={g}>
-              {g} · {scanCredits(g)} credits a keyword
+              {g} · {estimateCredits(1, g, picked.length ? picked : ["google"])} credits a keyword
             </option>
           ))}
         </select>
@@ -176,6 +211,7 @@ export function RunScansButton({
   businessId,
   keywordCount,
   size,
+  engines,
   keywordId,
   label,
   ghost,
@@ -183,12 +219,13 @@ export function RunScansButton({
   businessId: string
   keywordCount: number
   size: string
+  engines: Engine[]
   keywordId?: string
   label?: string
   ghost?: boolean
 }) {
   const [state, action, pending] = useActionState(runScansAction, null)
-  const credits = estimateCredits(keywordId ? 1 : keywordCount, size)
+  const credits = estimateCredits(keywordId ? 1 : keywordCount, size, engines)
   return (
     <form action={action} className="inline-block">
       <input type="hidden" name="business_id" value={businessId} />
@@ -234,17 +271,20 @@ export function TrackingForm({
   businessId,
   keywordCount,
   size,
+  engines,
   current,
 }: {
   businessId: string
   keywordCount: number
   size: string
+  engines: Engine[]
   current: { rankings: boolean; reviews: boolean; email: boolean; slack?: string; webhook?: string }
 }) {
   const [state, action, pending] = useActionState(trackingAction, null)
   const [rankings, setRankings] = useState(current.rankings)
   const [reviews, setReviews] = useState(current.reviews)
-  const monthly = (rankings ? Math.round(estimateCredits(keywordCount, size) * 4.35) : 0) + (reviews ? 60 : 0)
+  const weekly = estimateCredits(keywordCount, size, engines)
+  const monthly = (rankings ? Math.round(weekly * 4.35) : 0) + (reviews ? 60 : 0)
   return (
     <form action={action} className="space-y-4">
       <input type="hidden" name="business_id" value={businessId} />
@@ -253,8 +293,8 @@ export function TrackingForm({
         <span>
           <span className="font-medium">Scan every keyword weekly</span>
           <span className="block text-sm text-slate-500">
-            Mondays. Alerts when share of the map pack moves 10 points or the average rank moves a place.{" "}
-            {estimateCredits(keywordCount, size)} credits a week.
+            Mondays, on {engines.map((e) => ENGINE_LABELS[e]).join(" and ")}. Alerts when share of the map pack moves 10
+            points or the average rank moves a place. {weekly} credits a week.
           </span>
         </span>
       </label>
