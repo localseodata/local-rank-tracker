@@ -1,0 +1,8 @@
+# Netlify builds Next.js on its own runtime. Netlify DB (Postgres) is set up
+# for the site on deploy and exposed as NETLIFY_DATABASE_URL, which the
+# rank tracker reads.
+[build]
+  command = "npm run build"
+
+[template.environment]
+  LSD_API_KEY = "Your Local SEO Data API key (400 free credits at localseodata.com/signup)"

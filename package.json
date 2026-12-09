@@ -1,0 +1,37 @@
+{
+  "name": "local-rank-tracker",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Free, open-source local rank tracker: geogrid heatmaps, review alerts, citation health and white-label client reports. Runs on a Local SEO Data API key.",
+  "license": "MIT",
+  "scripts": {
+    "dev": "next dev",
+    "build": "next build",
+    "start": "next start",
+    "typecheck": "tsc --noEmit",
+    "test": "node --test --experimental-strip-types tests/*.test.ts"
+  },
+  "engines": {
+    "node": ">=20.9"
+  },
+  "dependencies": {
+    "@netlify/neon": "^0.1.2",
+    "better-sqlite3": "^13.2.0",
+    "leaflet": "^1.9.4",
+    "next": "^16.5.0",
+    "postgres": "^4.2.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "server-only": "^0.0.1"
+  },
+  "devDependencies": {
+    "@tailwindcss/postcss": "^4.3.5",
+    "@types/better-sqlite3": "^9.6.0",
+    "@types/leaflet": "^1.9.23",
+    "@types/node": "^26.6.11",
+    "@types/react": "^19.3.3",
+    "@types/react-dom": "^19.3.0",
+    "tailwindcss": "^4.3.5",
+    "typescript": "^7.0.2"
+  }
+}
